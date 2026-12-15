@@ -1,0 +1,11 @@
+schema = 1
+
+[project]
+name = "liseos"
+
+[sources]
+roots = ["kernel"]
+
+[targets.kernel]
+kind = "experiment"
+entry = "kernel/main.ceru"
