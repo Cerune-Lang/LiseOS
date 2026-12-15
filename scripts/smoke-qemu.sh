@@ -4,7 +4,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${BUILD_DIR:-$ROOT/build}"
-GDB_PORT="${LISEOS_GDB_PORT:-1234}"
+report=false
+if [[ $# == 1 && $1 == --report ]]; then
+  report=true
+elif [[ $# != 0 ]]; then
+  echo 'usage: smoke-qemu.sh [--report]' >&2
+  exit 2
+fi
 command -v timeout >/dev/null
 command -v gdb >/dev/null
 command -v qemu-system-x86_64 >/dev/null
@@ -13,41 +19,44 @@ test -f "$BUILD/liseos.elf"
 
 QEMU_LOG="$BUILD/qemu-smoke.log"
 GDB_LOG="$BUILD/gdb-smoke.log"
-MONITOR_SOCKET="$BUILD/qemu-monitor.sock"
-rm -f "$MONITOR_SOCKET"
-qemu-system-x86_64 -machine q35 -m 256M -cdrom "$BUILD/liseos.iso" -boot d \
+# Snapshot the exact boot media. Keep the unauthenticated debugger and
+# monitor sockets inside a private directory for this run.
+QEMU_PID=
+SESSION="$(mktemp -d /tmp/liseos-boot.XXXXXXXX)"
+MONITOR_SOCKET="$SESSION/monitor.sock"
+GDB_SOCKET="$SESSION/gdb.sock"
+cleanup() {
+    if [[ -n "$QEMU_PID" ]]; then
+        kill "$QEMU_PID" 2>/dev/null || :
+        wait "$QEMU_PID" 2>/dev/null || :
+    fi
+    rm -f -- "$MONITOR_SOCKET" "$GDB_SOCKET" "$SESSION/boot.iso" "$SESSION/kernel.elf"
+    rmdir -- "$SESSION"
+}
+trap cleanup EXIT
+cp "$BUILD/liseos.iso" "$SESSION/boot.iso"
+xorriso -osirrox on -indev "$SESSION/boot.iso" -extract /boot/liseos.elf "$SESSION/kernel.elf"
+cmp "$BUILD/liseos.elf" "$SESSION/kernel.elf"
+qemu-system-x86_64 -machine q35 -m 256M -cdrom "$SESSION/boot.iso" -boot d -nic none \
   -display none -serial none -no-reboot -S \
   -monitor "unix:$MONITOR_SOCKET,server=on,wait=off" \
   -d guest_errors,unimp -D "$BUILD/qemu-debug.log" \
   -debugcon "file:$BUILD/qemu-debugcon.log" -global isa-debugcon.iobase=0xe9 \
-  -gdb "tcp:127.0.0.1:$GDB_PORT" >"$QEMU_LOG" 2>&1 &
+  -chardev "socket,path=$GDB_SOCKET,server=on,wait=off,id=debugger" -gdb chardev:debugger >"$QEMU_LOG" 2>&1 &
 QEMU_PID=$!
-cleanup() {
-    kill "$QEMU_PID" 2>/dev/null || :
-    wait "$QEMU_PID" 2>/dev/null || :
-}
-trap cleanup EXIT
-
-# GDB runs only after QEMU exposes its stub. Do not silently accept a timeout.
-python3 - "$GDB_PORT" <<'PY'
-import socket, sys, time
-port = int(sys.argv[1])
-for _ in range(100):
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            break
-    except OSError:
-        time.sleep(0.1)
-else:
-    raise SystemExit("QEMU GDB port never became ready")
-PY
+for _ in {1..100}; do
+    [[ -S "$GDB_SOCKET" ]] && break
+    kill -0 "$QEMU_PID"
+    sleep 0.1
+done
+test -S "$GDB_SOCKET"
 
 timeout 25s gdb -q -nx -batch \
-  -ex "file $BUILD/liseos.elf" \
+  -ex "file $SESSION/kernel.elf" \
   -ex "set pagination off" \
   -ex "set confirm off" \
   -ex "set architecture i386:x86-64" \
-  -ex "target remote 127.0.0.1:$GDB_PORT" \
+  -ex "target remote $GDB_SOCKET" \
   -ex "hbreak main" \
   -ex "continue" \
   -ex 'python import gdb; pc=int(gdb.parse_and_eval("$pc")); target=int(gdb.parse_and_eval("&main")); assert pc == target, f"wrong RIP: {pc:#x} vs {target:#x}"; print("LiseOS M1a: QEMU reached Cerune main")' \
@@ -89,3 +98,26 @@ grep -F 'LiseOS M1a: QEMU reached Cerune main' "$GDB_LOG" >/dev/null || {
   exit 1
 }
 cat "$GDB_LOG"
+
+if $report; then
+    python3 - "$SESSION" "$BUILD/liseos.entry.json" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+session = Path(sys.argv[1])
+def digest(name):
+    with (session / name).open("rb") as source:
+        sha = hashlib.sha256()
+        for chunk in iter(lambda: source.read(65536), b""):
+            sha.update(chunk)
+        return sha.hexdigest()
+
+record = {"schema": "liseos-entry-v1", "machine": "x86_64-q35",
+          "entry": "main", "reached": True, "elf_sha256": digest("kernel.elf"),
+          "iso_sha256": digest("boot.iso")}
+with Path(sys.argv[2]).open("x", encoding="ascii") as output:
+    print(json.dumps(record, separators=(",", ":")), file=output)
+PY
+fi

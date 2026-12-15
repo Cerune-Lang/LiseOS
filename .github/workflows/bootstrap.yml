@@ -5,12 +5,22 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   x86_64-cerune-limine:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Cerune-Lang/setup-cerune@664badd0a1afaf8ac2e21f21433e4808cb8a173f
+        with:
+          version: '0.11.0'
+      - name: Check the registered kernel without running the loop
+        run: cerune project check --manifest Cerune.toml --allow-read . --sources
       - uses: dtolnay/rust-toolchain@stable
       - name: Install freestanding toolchain and emulator
         run: |
@@ -25,7 +35,13 @@ jobs:
       - name: Build bootable Limine ISO
         run: bash scripts/iso.sh
       - name: Observe Cerune entry from QEMU via GDB
-        run: bash scripts/smoke-qemu.sh
+        run: bash scripts/smoke-qemu.sh --report
+      - name: Publish just the entry check for offline readers
+        uses: actions/upload-artifact@v4
+        with:
+          name: liseos-entry
+          path: build/liseos.entry.json
+          if-no-files-found: error
       - name: Attach bootstrap evidence
         if: always()
         uses: actions/upload-artifact@v4

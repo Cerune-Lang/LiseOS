@@ -17,10 +17,16 @@ Linux / WSL2でRust、Python 3、LLVM lld、Git、Make、xorriso、QEMU、GDBを
 git clone https://github.com/Cerune-Lang/LiseOS.git
 cd LiseOS
 bash scripts/iso.sh
-bash scripts/smoke-qemu.sh
+bash scripts/smoke-qemu.sh --report
 ```
 
 `iso.sh`はCeruneソースからELFと起動ISOを作ります。`smoke-qemu.sh`はQEMUとGDBでカーネルの`main`への到達を確認します。
+
+[Cerune.toml](Cerune.toml) に登録した `kernel` を実行前に調べるには、Cerune v0.11.0 の `cerune project check --manifest Cerune.toml --allow-read . --sources` を使います。ELF は引き続き固定したコンパイラで作ります。
+
+起動試験では ISO 内の ELF をビルド結果と照合します。`--report` を付けると GDB が `main` での停止を確認した後に `build/liseos.entry.json` を新規作成します。記録するのは機種、入口、到達結果、ELF と ISO の SHA-256 です。再実行時は前の記録を退避してください。CI の `liseos-entry` からこの1件だけを取得できます。
+
+起動試験では仮想 NIC を無効にし、[GDB の接続](https://www.qemu.org/docs/master/system/gdb.html#security-considerations)には試験ごとの専用ディレクトリの Unix ソケットを使います。検査対象はレビューしたカーネルです。任意のプログラムを隔離して実行できる段階は今後の課題です。
 
 検査結果は[GitHub Actions](https://github.com/Cerune-Lang/LiseOS/actions)で確認できます。
 
