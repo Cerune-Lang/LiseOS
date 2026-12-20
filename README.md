@@ -22,7 +22,7 @@ bash scripts/smoke-qemu.sh --report
 
 `iso.sh`はCeruneソースからELFと起動ISOを作ります。`smoke-qemu.sh`はQEMUとGDBでカーネルの`main`への到達を確認します。
 
-[Cerune.toml](Cerune.toml) に登録した `kernel` を実行前に調べるには、Cerune v0.11.0 の `cerune project check --manifest Cerune.toml --allow-read . --sources` を使います。ELF は引き続き固定したコンパイラで作ります。
+[Cerune.toml](Cerune.toml) に登録した `kernel` を実行前に調べるには、Cerune v0.12.0 の `cerune project check --manifest Cerune.toml --allow-read . --sources` を使います。ELF は引き続き固定したコンパイラで作ります。
 
 起動試験では ISO 内の ELF をビルド結果と照合します。`--report` を付けると GDB が `main` での停止を確認した後に `build/liseos.entry.json` を新規作成します。記録するのは機種、入口、到達結果、ELF と ISO の SHA-256 です。再実行時は前の記録を退避してください。CI の `liseos-entry` からこの1件だけを取得できます。
 

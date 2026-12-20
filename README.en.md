@@ -22,7 +22,7 @@ bash scripts/smoke-qemu.sh --report
 
 `iso.sh` builds an ELF kernel from Cerune and packages a bootable ISO. `smoke-qemu.sh` checks whether QEMU reaches the kernel's `main` using GDB.
 
-Use `cerune project check --manifest Cerune.toml --allow-read . --sources` with Cerune v0.11.0 to check the [registered kernel](Cerune.toml). The pinned compiler still builds the ELF.
+Use `cerune project check --manifest Cerune.toml --allow-read . --sources` with Cerune v0.12.0 to check the [registered kernel](Cerune.toml). The pinned compiler still builds the ELF.
 
 The smoke test compares the ELF inside the ISO with the build output. With `--report`, it creates `build/liseos.entry.json` after GDB confirms a stop at `main`. The file contains the machine, entry point, result and SHA-256 of the ELF and ISO. Move the previous report before repeating the test. CI offers the single file as `liseos-entry`.
 
