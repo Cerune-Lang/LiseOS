@@ -32,6 +32,8 @@ jobs:
         run: cargo test --manifest-path tools/object-builder/Cargo.toml
       - name: Generate ELF64 and verify no host-runtime imports
         run: bash scripts/build.sh
+      - name: Check the kernel entry against the linked main and executable bytes
+        run: python3 -B scripts/test_audit_elf.py
       - name: Build bootable Limine ISO
         run: bash scripts/iso.sh
       - name: Observe Cerune entry from QEMU via GDB

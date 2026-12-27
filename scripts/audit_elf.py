@@ -48,8 +48,7 @@ def section_bytes(data, sh, n):
     return data[off:off + size]
 
 
-def scan(path, expected_type):
-    data = Path(path).read_bytes()
+def check(data, expected_type):
     if len(data) < 64 or data[:4] != b"\x7fELF":
         fail("not an ELF image")
     if data[4:7] != bytes((2, 1, 1)):
@@ -61,7 +60,7 @@ def scan(path, expected_type):
     phentsize, phnum, shentsize, shnum = struct.unpack_from("<HHHH", data, 54)
     sh = section_headers(data, shoff, shentsize, shnum)
 
-    defined_main = False
+    main_addresses = set()
     undefined = []
     for sec in sh:
         if sec[1] != SHT_SYMTAB:
@@ -74,7 +73,7 @@ def scan(path, expected_type):
         names = section_bytes(data, sh, str_index)
         for i in range(size // entsize):
             off = offset + i * entsize
-            name_off, info, other, shndx = struct.unpack_from("<IBBH", data, off)
+            name_off, info, _, shndx, value = struct.unpack_from("<IBBHQ", data, off)
             if name_off >= len(names):
                 fail("symbol name offset out of range")
             name = names[name_off:].split(b"\0", 1)[0].decode("utf-8", "replace")
@@ -83,8 +82,10 @@ def scan(path, expected_type):
             if shndx == SHN_UNDEF and (info & 0x0F) != 3:  # ignore SECTION symbols
                 undefined.append(name)
             if name == "main" and shndx != SHN_UNDEF:
-                defined_main = True
-    if not defined_main:
+                if shndx >= len(sh):
+                    fail("invalid main section")
+                main_addresses.add(value)
+    if not main_addresses:
         fail("missing defined main entry symbol")
     if undefined:
         fail("undefined symbols: " + ", ".join(sorted(set(undefined))))
@@ -92,9 +93,11 @@ def scan(path, expected_type):
     if expected_type == ET_EXEC:
         if entry < ENTRY_MIN:
             fail("kernel entry is not a high-half virtual address")
+        if main_addresses != {entry}:
+            fail("kernel entry does not match main")
         if phentsize < 56:
             fail("ELF program header too short")
-        executable_segment = False
+        entry_has_code = False
         for n in range(phnum):
             off = phoff + n * phentsize
             if off + 56 > len(data):
@@ -104,15 +107,24 @@ def scan(path, expected_type):
                 fail("host interpreter/dynamic loader is forbidden")
             if ptype == PT_GNU_STACK and (flags & PF_X):
                 fail("executable stack requested")
-            if ptype == PT_LOAD and (flags & PF_X):
-                executable_segment = True
-        if not executable_segment:
-            fail("missing executable PT_LOAD segment")
+            if ptype == PT_LOAD:
+                file_off, addr, _, file_size, mem_size = struct.unpack_from("<QQQQQ", data, off + 8)
+                if file_size > mem_size or file_off + file_size > len(data):
+                    fail("invalid load segment size")
+                if flags & PF_X and addr <= entry < addr + file_size:
+                    entry_has_code = True
+        if not entry_has_code:
+            fail("kernel entry needs file-backed executable code")
         # Data must be exposed to Limine through a request scanning area.
         if b"\xae\xd1\xe7\x9d\xb3\xf4\xb8\xf6" not in data:
             fail("Limine requests start marker missing")
 
-    print(f"ELF audit OK: {path} (type={typ}, entry=0x{entry:016x})")
+    return entry
+
+
+def scan(path, expected_type):
+    entry = check(Path(path).read_bytes(), expected_type)
+    print(f"ELF audit OK: {path} (type={expected_type}, entry=0x{entry:016x})")
 
 
 def main():

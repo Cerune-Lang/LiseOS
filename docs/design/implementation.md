@@ -22,14 +22,19 @@
 
 ## Ceruneの現状
 
-`compile_to_native_object` はELF64オブジェクトを生成できる。現在のCLIによる通常ビルドにはホストOS向けの処理が含まれるので、LiseOSのホスト用ツールから直接このAPIを呼ぶ。
+ソース検査と ELF64 オブジェクト生成には [Cerune v0.12.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0) を使います。生成ツールは [Cargo.toml](../../tools/object-builder/Cargo.toml) に固定したコミット `1cd4dd3a` の `compile_to_native_object` を呼びます。現在の無限ループをこの API でコンパイルすると、オブジェクト内ですべての参照先が決まります。同じ版の通常の `emit-obj` は診断のために `fprintf` や `stderr` などを参照します。起動直後のカーネルで利用できるのはリンク時に用意したコードとデータです。ホスト OS の機能が必要なコードは、リンク前に参照先を表示して止めます。
 
-現在の `print` はホストOSの出力機能を使う。シリアル出力にはCerune側にポートI/O等の実装が必要。カーネルの実行時コードにはCやアセンブリを追加しない。Rust、Python、Bash、リンカはホスト側の開発ツールに使う。
+## カーネルの先頭を確認する
 
-Cisaは現在の実行先ではない。まずx86-64/QEMUでカーネルの処理を実装・確認する。
+1. [linker.ld](../../linker.ld) の `ENTRY(main)` が、起動時に実行する関数を指定します。
+2. [audit_elf.py](../../scripts/audit_elf.py) が ELF の開始アドレスと `main` の値を照合します。そのアドレスに、実行可能な領域のファイルから読み込むバイトが必要です。メモリ上でゼロに初期化する部分だけがあれば、ここで止まります。
+3. [test_audit_elf.py](../../scripts/test_audit_elf.py) はビルドした ELF のコピーで、開始位置が 1 バイトずれた場合や、命令が読み込まれない場合を検査します。
+4. 起動試験では ISO から取り出した ELF を再検査し、QEMU が実際に `main` に到達したことを GDB で確認します。
 
-## 実行確認
+## 実験の範囲
 
-`build.sh` はELFを作る。起動したことを確認するには、`iso.sh`で作ったISOをQEMUで読み込み、GDBで `main` への到達を確認する。CI結果は [GitHub Actions](https://github.com/Cerune-Lang/LiseOS/actions) を参照。
+カーネルでは Cerune で書いたコードを実行します。Rust、Python、Bash、リンカはホスト側の開発に使います。実行環境は x86-64 の QEMU です。
 
-ブートローダーの具体的な働きは [Limine](../boot/limine.md) に記載。
+現在の `print` はホスト OS の出力機能を使います。カーネルからシリアル出力を行うため、[Cerune #244](https://github.com/Cerune-Lang/Cerune/issues/244) で機器への入出力を検討しています。
+
+起動試験の結果は [GitHub Actions](https://github.com/Cerune-Lang/LiseOS/actions) を、ISO からカーネルを呼び出す手順は [Limine の説明](../boot/limine.md) を参照してください。
