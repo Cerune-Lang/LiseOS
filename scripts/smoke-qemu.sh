@@ -37,6 +37,7 @@ trap cleanup EXIT
 cp "$BUILD/liseos.iso" "$SESSION/boot.iso"
 xorriso -osirrox on -indev "$SESSION/boot.iso" -extract /boot/liseos.elf "$SESSION/kernel.elf"
 cmp "$BUILD/liseos.elf" "$SESSION/kernel.elf"
+python3 "$ROOT/scripts/audit_elf.py" --kernel "$SESSION/kernel.elf"
 qemu-system-x86_64 -machine q35 -m 256M -cdrom "$SESSION/boot.iso" -boot d -nic none \
   -display none -serial none -no-reboot -S \
   -monitor "unix:$MONITOR_SOCKET,server=on,wait=off" \
